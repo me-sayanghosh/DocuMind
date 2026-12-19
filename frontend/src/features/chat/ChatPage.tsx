@@ -26,7 +26,15 @@ export function ChatPage() {
     deleteConversation,
   } = useConversations();
   const { messages, isLoading: messagesLoading, submitFeedback } = useConversationMessages(conversationId);
-  const { send, stop, state, draft, sources, citations, errorMessage } = useChatStream(conversationId);
+  const stream = useChatStream(conversationId);
+  const { send, stop } = stream;
+  // Only surface stream state for the conversation it belongs to
+  const streamIsHere = !!conversationId && stream.streamConversationId === conversationId;
+  const state = streamIsHere ? stream.state : "idle";
+  const draft = streamIsHere ? stream.draft : "";
+  const citations = streamIsHere ? stream.citations : [];
+  const errorMessage = streamIsHere ? stream.errorMessage : null;
+  const pendingQuestion = streamIsHere ? stream.pendingQuestion : null;
 
   const viewerOpen = useViewerStore((s) => s.open);
   const closeViewer = useViewerStore((s) => s.closeViewer);
@@ -245,7 +253,7 @@ export function ChatPage() {
             </div>
           ) : messagesLoading ? (
             <MessageSkeleton count={3} />
-          ) : messages.length === 0 && !draft ? (
+          ) : messages.length === 0 && !draft && !pendingQuestion ? (
             <div className="flex-1 overflow-y-auto flex flex-col items-center justify-center p-4 sm:p-8 text-center max-w-lg mx-auto">
               <div className="w-12 h-12 rounded-full bg-black/5 text-black dark:bg-white/10 dark:text-white flex items-center justify-center mb-4">
                 <MessageSquare className="w-6 h-6" />
@@ -283,7 +291,7 @@ export function ChatPage() {
               messages={messages}
               streamingState={state}
               streamingDraft={draft}
-              streamingSources={sources}
+              streamingQuestion={pendingQuestion}
               streamingCitations={citations}
               hasScopedFilter={selectedDocIds.length > 0}
               onRetry={handleRetry}

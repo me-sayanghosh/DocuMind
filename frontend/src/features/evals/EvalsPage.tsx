@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, Check, Copy, Play, TestTube2, Trash2 } from "lucide-react";
 import { Button } from "../../components/ui/Button";
 import { Dialog } from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { CardSkeleton, SidebarSkeleton, TableSkeleton } from "../../components/ui/Skeleton";
-import { apiClient } from "../../lib/apiClient";
+import { apiClient, authFetch } from "../../lib/apiClient";
 import { useAuthStore } from "../../lib/auth";
 import { formatDate } from "../../lib/format";
 import { EvalRun } from "../../types/api";
@@ -20,6 +20,11 @@ export function EvalsPage() {
   const [triggerModalOpen, setTriggerModalOpen] = useState(false);
   const [nQuestions, setNQuestions] = useState(10);
   const [copied, setCopied] = useState(false);
+
+  // A run selected in another workspace would 404 here
+  useEffect(() => {
+    setSelectedRunId(null);
+  }, [wsId]);
 
   // 1. Fetch runs
   const { data: runs = [], isLoading: runsLoading } = useQuery({
@@ -82,12 +87,11 @@ export function EvalsPage() {
   const handleCopyMarkdown = async () => {
     if (!wsId || !activeRunId) return;
     try {
-      const res = await fetch(`/api/v1/workspaces/${wsId}/evals/${activeRunId}/export?format=md`, {
-        credentials: "include",
-        headers: {
-          Authorization: `Bearer ${useAuthStore.getState().accessToken}`,
-        },
-      });
+      const res = await authFetch(`/workspaces/${wsId}/evals/${activeRunId}/export?format=md`);
+      if (!res.ok) {
+        // e.g. the run has no summary yet: don't copy an error payload to the clipboard
+        throw new Error(`Export failed with status ${res.status}`);
+      }
       const md = await res.text();
       await navigator.clipboard.writeText(md);
       setCopied(true);

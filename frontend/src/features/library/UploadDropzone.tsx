@@ -1,6 +1,7 @@
 import React, { useRef, useState } from "react";
 import { AlertCircle, CheckCircle, Upload } from "lucide-react";
 import { Progress } from "../../components/ui/Progress";
+import { authFetch } from "../../lib/apiClient";
 import { useAuthStore } from "../../lib/auth";
 
 export interface UploadDropzoneProps {
@@ -9,7 +10,6 @@ export interface UploadDropzoneProps {
 
 export function UploadDropzone({ onSuccess }: UploadDropzoneProps) {
   const wsId = useAuthStore((s) => s.currentWorkspace?.id);
-  const token = useAuthStore((s) => s.accessToken);
 
   const [isDragging, setIsDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -40,12 +40,8 @@ export function UploadDropzone({ onSuccess }: UploadDropzoneProps) {
 
     try {
       setProgress(50);
-      const res = await fetch(`/api/v1/workspaces/${wsId}/documents`, {
+      const res = await authFetch(`/workspaces/${wsId}/documents`, {
         method: "POST",
-        credentials: "include",
-        headers: {
-          Authorization: token ? `Bearer ${token}` : "",
-        },
         body: formData,
       });
 
@@ -114,8 +110,11 @@ export function UploadDropzone({ onSuccess }: UploadDropzoneProps) {
           type="file"
           accept="application/pdf"
           className="hidden"
+          onClick={(e) => e.stopPropagation()}
           onChange={(e) => {
             const file = e.target.files?.[0];
+            // Reset so selecting the same file again still fires onChange
+            e.target.value = "";
             if (file) {
               handleFile(file);
             }

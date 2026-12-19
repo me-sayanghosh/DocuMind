@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Mail } from "lucide-react";
 import { Button } from "../../components/ui/Button";
@@ -19,6 +19,14 @@ export function WorkspaceSettings() {
   const [confirmText, setConfirmText] = useState("");
   const [isUpdating, setIsUpdating] = useState(false);
 
+  // Keep the form in sync when the user switches workspace; otherwise "Save" could
+  // rename the new workspace to the previous workspace's name.
+  useEffect(() => {
+    setName(currentWorkspace?.name || "");
+    setInviteSuccess(null);
+    setConfirmText("");
+  }, [currentWorkspace?.id, currentWorkspace?.name]);
+
   if (!currentWorkspace) return null;
 
   const isOwner = currentWorkspace.role === "owner";
@@ -36,6 +44,8 @@ export function WorkspaceSettings() {
       const updatedList = workspaces.map((w) => (w.id === updated.id ? updated : w));
       setWorkspaces(updatedList);
       setCurrentWorkspace(updated);
+    } catch (err: any) {
+      alert(err.detail || "Failed to rename workspace");
     } finally {
       setIsUpdating(false);
     }

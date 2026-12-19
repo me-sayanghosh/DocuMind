@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { User, Workspace } from "../types/api";
+import { queryClient } from "./queryClient";
 
 export interface AuthState {
   accessToken: string | null;
@@ -57,6 +58,8 @@ export const useAuthStore = create<AuthState>()((set) => ({
         })),
       setUser: (user) => set({ user }),
       logout: () => {
+        // Drop all cached server data so the next user never sees the previous session's data
+        queryClient.clear();
         set({
           accessToken: null,
           user: null,

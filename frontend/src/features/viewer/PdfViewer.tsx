@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { PdfViewerSkeleton } from "../../components/ui/Skeleton";
 import { useViewerStore } from "../../hooks/useViewerStore";
+import { authFetch } from "../../lib/apiClient";
 import { useAuthStore } from "../../lib/auth";
 import { HighlightLayer } from "./HighlightLayer";
 import { ViewerToolbar } from "./ViewerToolbar";
 
 export function PdfViewer() {
   const { open, documentId, filename, targetPage, targetBBoxes, closeViewer } = useViewerStore();
-  const token = useAuthStore((s) => s.accessToken);
 
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -27,27 +27,22 @@ export function PdfViewer() {
 
   useEffect(() => {
     let active = true;
+    let createdUrl: string | null = null;
     const wsId = currentWorkspace?.id;
+    setBlobUrl(null);
     if (!open || !documentId || !wsId) {
-      if (blobUrl) URL.revokeObjectURL(blobUrl);
-      setBlobUrl(null);
       return;
     }
 
     const loadPdf = async () => {
       setLoading(true);
       try {
-        const res = await fetch(`/api/v1/workspaces/${wsId}/documents/${documentId}/file`, {
-          credentials: "include",
-          headers: {
-            Authorization: token ? `Bearer ${token}` : "",
-          },
-        });
+        const res = await authFetch(`/workspaces/${wsId}/documents/${documentId}/file`);
         if (!res.ok) throw new Error("Failed to load PDF file");
         const blob = await res.blob();
         if (active) {
-          const url = URL.createObjectURL(blob);
-          setBlobUrl(url);
+          createdUrl = URL.createObjectURL(blob);
+          setBlobUrl(createdUrl);
         }
       } catch (err) {
         console.error(err);
@@ -60,8 +55,12 @@ export function PdfViewer() {
 
     return () => {
       active = false;
+      // Release the previous document's blob (they were leaked on every switch)
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
-  }, [open, documentId, currentWorkspace?.id, token]);
+    // The token is read at request time by authFetch, so a silent refresh no longer
+    // re-downloads the whole PDF.
+  }, [open, documentId, currentWorkspace?.id]);
 
   if (!open) return null;
 

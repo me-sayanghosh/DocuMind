@@ -65,15 +65,9 @@ export const router = createBrowserRouter([
             ),
           },
           {
-            path: "/chat",
-            element: (
-              <Suspense fallback={<PageSkeleton />}>
-                <ChatPage />
-              </Suspense>
-            ),
-          },
-          {
-            path: "/chat/:conversationId",
+            // One route for both so ChatPage is not remounted when a new chat navigates
+            // from /chat to /chat/:id mid-stream (that dropped the live answer).
+            path: "/chat/:conversationId?",
             element: (
               <Suspense fallback={<PageSkeleton />}>
                 <ChatPage />

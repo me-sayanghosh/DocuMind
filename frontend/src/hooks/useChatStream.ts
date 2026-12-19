@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useAuthStore } from "../lib/auth";
+import { authFetch } from "../lib/apiClient";
 import { readSSEStream } from "../lib/sse";
 import { Citation } from "../types/api";
 
@@ -23,6 +23,11 @@ export function useChatStream(conversationId: string | undefined) {
   const [sources, setSources] = useState<StreamSource[]>([]);
   const [citations, setCitations] = useState<Citation[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // Conversation the current/last stream belongs to, so the UI never shows a stream
+  // from one conversation inside another.
+  const [streamConversationId, setStreamConversationId] = useState<string | null>(null);
+  // The question being answered; it is persisted server-side but not refetched until "done"
+  const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
 
   const abortControllerRef = useRef<AbortController | null>(null);
 
@@ -43,6 +48,8 @@ export function useChatStream(conversationId: string | undefined) {
 
     // Reset previous stream state
     stop();
+    setStreamConversationId(targetConvId);
+    setPendingQuestion(content);
     setState("retrieving");
     setDraft("");
     setSources([]);
@@ -52,16 +59,18 @@ export function useChatStream(conversationId: string | undefined) {
     const controller = new AbortController();
     abortControllerRef.current = controller;
 
-    const token = useAuthStore.getState().accessToken;
+    const refreshMessages = async () => {
+      queryClient.invalidateQueries({ queryKey: ["conversations"] });
+      await queryClient.invalidateQueries({ queryKey: ["messages", targetConvId] }).catch(() => undefined);
+    };
+
+    let receivedDone = false;
+    let receivedError = false;
 
     try {
-      const response = await fetch(`/api/v1/conversations/${targetConvId}/messages`, {
+      const response = await authFetch(`/conversations/${targetConvId}/messages`, {
         method: "POST",
-        credentials: "include",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: token ? `Bearer ${token}` : "",
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           content,
           mode: opts.mode || "hybrid_rerank",
@@ -80,6 +89,7 @@ export function useChatStream(conversationId: string | undefined) {
       await readSSEStream(
         response,
         (event) => {
+          if (controller.signal.aborted) return;
           switch (event.event) {
             case "status":
               if (event.data?.stage) {
@@ -103,11 +113,10 @@ export function useChatStream(conversationId: string | undefined) {
               }
               break;
             case "done":
-              setState("idle");
-              queryClient.invalidateQueries({ queryKey: ["messages", targetConvId] });
-              queryClient.invalidateQueries({ queryKey: ["conversations"] });
+              receivedDone = true;
               break;
             case "error":
+              receivedError = true;
               setState("error");
               setErrorMessage(event.data?.message || "An error occurred during generation");
               break;
@@ -115,13 +124,32 @@ export function useChatStream(conversationId: string | undefined) {
         },
         controller.signal
       );
-    } catch (err: any) {
-      if (err.name !== "AbortError") {
+
+      if (receivedDone) {
+        // Swap the streaming bubble for the persisted messages only once they are loaded
+        await refreshMessages();
+        if (!receivedError && !controller.signal.aborted) setState("idle");
+      } else if (!controller.signal.aborted) {
+        // Connection closed without a terminal event: don't spin forever
         setState("error");
-        setErrorMessage(err.message || "Network error");
+        setErrorMessage("The connection was interrupted before the answer completed.");
+        await refreshMessages();
       }
+    } catch (err: any) {
+      if (err?.name !== "AbortError") {
+        setState("error");
+        setErrorMessage(err?.message || "Network error");
+      }
+      // The question may already be persisted server-side; show what exists
+      await refreshMessages();
     } finally {
-      abortControllerRef.current = null;
+      if (abortControllerRef.current === controller || abortControllerRef.current === null) {
+        setPendingQuestion(null);
+      }
+      // Only clear the ref if a newer send() hasn't replaced it
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
     }
   };
 
@@ -133,6 +161,8 @@ export function useChatStream(conversationId: string | undefined) {
     sources,
     citations,
     errorMessage,
+    streamConversationId,
+    pendingQuestion,
     isStreaming: state !== "idle" && state !== "error",
   };
 }

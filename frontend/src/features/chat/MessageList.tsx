@@ -9,6 +9,7 @@ export interface MessageListProps {
   messages: Message[];
   streamingState?: string;
   streamingDraft?: string;
+  streamingQuestion?: string | null;
   streamingSources?: any[];
   streamingCitations?: any[];
   hasScopedFilter?: boolean;
@@ -22,6 +23,7 @@ export function MessageList({
   messages,
   streamingState = "idle",
   streamingDraft = "",
+  streamingQuestion = null,
   streamingSources: _streamingSources = [],
   streamingCitations = [],
   hasScopedFilter = false,
@@ -36,7 +38,15 @@ export function MessageList({
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, streamingDraft, streamingState]);
+  }, [messages, streamingDraft, streamingState, streamingQuestion]);
+
+  // The question is persisted server-side but messages are only refetched after the
+  // answer completes; show it optimistically unless the refetched list already has it.
+  const lastMessage = messages[messages.length - 1];
+  const showPendingQuestion =
+    !!streamingQuestion &&
+    !(lastMessage?.role === "user" && lastMessage.content === streamingQuestion) &&
+    !(lastMessage?.role === "assistant" && !isStreaming);
 
   const getStatusText = (state: string) => {
     switch (state) {
@@ -79,6 +89,14 @@ export function MessageList({
           />
         );
       })}
+
+      {showPendingQuestion && (
+        <div className="flex gap-3 py-4 justify-end">
+          <div className="max-w-[85%] sm:max-w-[75%] rounded-2xl px-4 py-3 shadow-2xs bg-black text-white dark:bg-white dark:text-black rounded-br-xs">
+            <p className="text-sm whitespace-pre-wrap">{streamingQuestion}</p>
+          </div>
+        </div>
+      )}
 
       {/* Streaming bubble */}
       {isStreaming && (
