@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ConflictException, NotFoundException
+from app.core.logging import logger
 from app.models.document import Document
 from app.models.user import User
 from app.models.workspace import Workspace, WorkspaceInvitation, WorkspaceMember
@@ -61,13 +62,17 @@ class WorkspaceService:
         # Fetch all document storage keys in workspace to remove from filesystem
         doc_stmt = select(Document.storage_key).where(Document.workspace_id == workspace_id)
         keys_res = await db.execute(doc_stmt)
-        storage_keys = keys_res.scalars().all()
-
-        for key in storage_keys:
-            await storage_service.delete_file(key)
+        storage_keys = list(keys_res.scalars().all())
 
         await db.delete(ws)
         await db.commit()
+
+        # Remove files only after the DB delete succeeded
+        for key in storage_keys:
+            try:
+                await storage_service.delete_file(key)
+            except Exception as exc:
+                logger.warning("storage_delete_failed", storage_key=key, error=str(exc))
 
     async def invite_member(
         self, db: AsyncSession, workspace_id: uuid.UUID, email: str, role: str

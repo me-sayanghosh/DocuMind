@@ -2,6 +2,7 @@ import asyncio
 import json
 import uuid
 from typing import List
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, UploadFile, status
 from fastapi.responses import Response, StreamingResponse
@@ -17,6 +18,19 @@ from app.services.storage_service import storage_service
 from app.worker.tasks import enqueue_document_ingestion
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/documents", tags=["documents"])
+
+
+def _content_disposition(filename: str) -> str:
+    """Build a header-safe Content-Disposition (RFC 6266 / 5987).
+
+    Raw user filenames can contain quotes, CR/LF or non-latin-1 characters, which
+    either break the header or make Starlette raise UnicodeEncodeError (HTTP 500).
+    """
+    ascii_name = (
+        filename.encode("ascii", "ignore").decode("ascii").replace("\\", "_").replace('"', "_")
+    )
+    ascii_name = "".join(ch for ch in ascii_name if 32 <= ord(ch) < 127) or "document.pdf"
+    return f"inline; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(filename, safe='')}"
 
 
 @router.post("", response_model=DocumentUploadResponse)
@@ -99,7 +113,7 @@ async def get_document_file(
     return Response(
         content=content,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'inline; filename="{doc.filename}"'},
+        headers={"Content-Disposition": _content_disposition(doc.filename)},
     )
 
 

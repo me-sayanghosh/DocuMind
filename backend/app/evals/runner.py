@@ -104,8 +104,9 @@ class EvalRunner:
                     )
                     rr = calculate_mrr(q.gold_chunk_ids, retrieved_ids)
 
-                    hit5_list.append(hit_dict.get("hit@5", 0.0))
-                    mrr_list.append(rr)
+                    if q.answerable:
+                        hit5_list.append(hit_dict.get("hit@5", 0.0))
+                        mrr_list.append(rr)
 
                     # Generation & Judgment
                     sources_ctx = build_sources_prompt(cands)
@@ -156,9 +157,12 @@ class EvalRunner:
                     db.add(result_record)
 
                 n_count = max(len(run.questions), 1)
+                # Retrieval metrics are only defined for answerable questions: decoys have
+                # no gold chunks and would always score 0, diluting hit@k / MRR.
+                n_answerable = max(len(hit5_list), 1)
                 summary_by_mode[mode] = {
-                    "hit@5": round(sum(hit5_list) / n_count, 3),
-                    "mrr": round(sum(mrr_list) / n_count, 3),
+                    "hit@5": round(sum(hit5_list) / n_answerable, 3),
+                    "mrr": round(sum(mrr_list) / n_answerable, 3),
                     "faithfulness": round(sum(faith_list) / n_count, 3),
                     "citation_acc": round(sum(cite_list) / n_count, 3),
                     "refusal_correct": round(sum(refusal_correct_list) / n_count, 3),
@@ -171,14 +175,17 @@ class EvalRunner:
             await db.refresh(run)
             return run
         except Exception as e:
-            run.finished_at = datetime.now(timezone.utc)
-            run.summary = {
-                "error": str(e),
-                "modes": summary_by_mode if "summary_by_mode" in locals() else {},
-            }
+            # Roll back first: after a DB error the session cannot commit, and the run
+            # would otherwise never be marked finished.
+            await db.rollback()
+            failed_run = await db.get(EvalRun, run_id)
+            if failed_run is None:
+                raise
+            failed_run.finished_at = datetime.now(timezone.utc)
+            failed_run.summary = {"error": str(e), "modes": summary_by_mode}
             await db.commit()
-            await db.refresh(run)
-            return run
+            await db.refresh(failed_run)
+            return failed_run
 
 
 eval_runner = EvalRunner()

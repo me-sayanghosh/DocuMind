@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class CitationRead(BaseModel):
@@ -47,10 +47,20 @@ class MessageRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+RETRIEVAL_MODE_PATTERN = "^(vector|fts|hybrid|hybrid_rerank)$"
+
+
 class SendMessageRequest(BaseModel):
-    content: str = Field(..., max_length=4000)
-    mode: str = "hybrid_rerank"  # 'vector', 'fts', 'hybrid', 'hybrid_rerank'
+    content: str = Field(..., min_length=1, max_length=4000)
+    mode: str = Field(default="hybrid_rerank", pattern=RETRIEVAL_MODE_PATTERN)
     doc_ids: Optional[List[uuid.UUID]] = None
+
+    @field_validator("content")
+    @classmethod
+    def content_not_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("Message content must not be empty")
+        return v
 
 
 class FeedbackRequest(BaseModel):

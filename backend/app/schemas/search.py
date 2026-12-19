@@ -5,8 +5,8 @@ from pydantic import BaseModel, Field
 
 
 class SearchRequest(BaseModel):
-    query: str = Field(..., min_length=1)
-    mode: str = "hybrid_rerank"  # 'vector', 'fts', 'hybrid', 'hybrid_rerank'
+    query: str = Field(..., min_length=1, max_length=4000)
+    mode: str = Field(default="hybrid_rerank", pattern="^(vector|fts|hybrid|hybrid_rerank)$")
     k: int = Field(default=6, ge=1, le=50)
     doc_ids: Optional[List[uuid.UUID]] = None
 

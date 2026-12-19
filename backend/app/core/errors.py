@@ -3,7 +3,10 @@ from typing import Any, Dict, Optional
 from fastapi import Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import InterfaceError, OperationalError
 from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from app.core.logging import logger
 
 
 class AppException(Exception):
@@ -173,8 +176,20 @@ async def validation_exception_handler(
 
 async def generic_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     request_id = getattr(request.state, "request_id", "")
+    # Never swallow unexpected errors silently
+    logger.exception(
+        "unhandled_exception",
+        request_id=request_id,
+        path=request.url.path,
+        error_type=type(exc).__name__,
+    )
     err_str = str(exc)
-    if "Connection refused" in err_str or isinstance(exc, (ConnectionRefusedError, OSError)):
+    # Only genuine connectivity failures are reported as "database unavailable"; a generic
+    # OSError (e.g. FileNotFoundError from storage) is an internal error, not a DB outage.
+    is_db_unavailable = isinstance(
+        exc, (ConnectionRefusedError, ConnectionError, OperationalError, InterfaceError)
+    ) or "Connection refused" in err_str
+    if is_db_unavailable:
         return make_problem_response(
             status=503,
             title="Database Unavailable",

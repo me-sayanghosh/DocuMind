@@ -1,4 +1,5 @@
 from fastapi import APIRouter
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from app.db.session import engine
@@ -23,10 +24,14 @@ async def readyz():
     except Exception:
         db_ok = False
 
-    return {
-        "status": "ready" if db_ok else "degraded",
-        "database": "ok" if db_ok else "unreachable",
-    }
+    # Orchestrators and load balancers only look at the status code
+    return JSONResponse(
+        status_code=200 if db_ok else 503,
+        content={
+            "status": "ready" if db_ok else "degraded",
+            "database": "ok" if db_ok else "unreachable",
+        },
+    )
 
 
 @router.get("/version")

@@ -3,10 +3,12 @@ import uuid
 from typing import List, Tuple
 
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.errors import NotFoundException
+from app.core.logging import logger
 from app.models.chunk import Chunk
 from app.models.document import Document
 from app.rag.chunker import chunk_document
@@ -59,7 +61,17 @@ class DocumentService:
             chunks_done=0,
         )
         db.add(doc)
-        await db.commit()
+        try:
+            await db.commit()
+        except IntegrityError:
+            # A concurrent upload of the same file won the (workspace_id, sha256) race
+            await db.rollback()
+            await storage_service.delete_file(storage_key)
+            existing_res = await db.execute(existing_stmt)
+            existing_doc = existing_res.scalar_one_or_none()
+            if existing_doc:
+                return existing_doc, True
+            raise
         await db.refresh(doc)
 
         return doc, False
@@ -90,11 +102,14 @@ class DocumentService:
         self, db: AsyncSession, workspace_id: uuid.UUID, document_id: uuid.UUID
     ) -> None:
         doc = await self.get_document(db, workspace_id, document_id)
-        # Delete file from storage
-        await storage_service.delete_file(doc.storage_key)
-        # Cascade delete from DB
+        storage_key = doc.storage_key
+        # Delete from DB first: if the commit fails the file must still exist
         await db.delete(doc)
         await db.commit()
+        try:
+            await storage_service.delete_file(storage_key)
+        except Exception as exc:
+            logger.warning("storage_delete_failed", storage_key=storage_key, error=str(exc))
 
     async def reingest_document(
         self, db: AsyncSession, workspace_id: uuid.UUID, document_id: uuid.UUID
@@ -103,6 +118,7 @@ class DocumentService:
         doc.status = "queued"
         doc.error = None
         doc.chunks_done = 0
+        doc.chunks_total = 0
         await db.commit()
         await db.refresh(doc)
         return doc
@@ -172,8 +188,16 @@ class DocumentService:
             await db.commit()
 
         except Exception as e:
-            doc.status = "failed"
-            doc.error = str(e)
+            # The session may be in a failed state (e.g. a DB error mid-batch): roll back
+            # before recording the failure, otherwise this commit raises too and the
+            # document is stuck in "processing" forever.
+            await db.rollback()
+            await db.execute(delete(Chunk).where(Chunk.document_id == document_id))
+            failed_doc = await db.get(Document, document_id)
+            if failed_doc is not None:
+                failed_doc.status = "failed"
+                failed_doc.error = str(e)[:2000]
+                failed_doc.chunks_done = 0
             await db.commit()
 
 
