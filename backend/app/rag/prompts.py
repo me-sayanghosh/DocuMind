@@ -1,4 +1,5 @@
 import html
+import re
 from typing import List
 
 from app.rag.retrievers import Candidate
@@ -27,9 +28,12 @@ Given a conversation history and a follow-up question, rewrite the follow-up que
 """
 
 
+_SOURCE_TAG_RE = re.compile(r"<\s*(/?)\s*source\b[^>]*>", re.IGNORECASE)
+
+
 def escape_source_text(text: str) -> str:
-    # Escape any closing source tag to prevent prompt injection breakouts
-    return text.replace("</source>", "&lt;/source&gt;")
+    # Escape any opening/closing source tag (any case/spacing) to prevent prompt injection breakouts
+    return _SOURCE_TAG_RE.sub(lambda m: f"&lt;{m.group(1)}source&gt;", text)
 
 
 def build_sources_prompt(candidates: List[Candidate], max_chars: int = 12000) -> str:
@@ -37,7 +41,7 @@ def build_sources_prompt(candidates: List[Candidate], max_chars: int = 12000) ->
     current_chars = 0
 
     for idx, c in enumerate(candidates, start=1):
-        clean_text = escape_source_text(c.snippet)
+        clean_text = escape_source_text(c.text or c.snippet)
         block = (
             f'<source id="{idx}" doc="{html.escape(c.filename)}" page="{c.page}">\n'
             f"{clean_text}\n"

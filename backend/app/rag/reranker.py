@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import re
 from typing import List, Protocol
 
@@ -27,7 +28,7 @@ class HeuristicReranker:
 
         scored: List[tuple[float, Candidate]] = []
         for cand in cands:
-            text_lower = cand.snippet.lower()
+            text_lower = (cand.text or cand.snippet).lower()
             term_matches = sum(1 for term in query_terms if term in text_lower)
             term_score = term_matches / max(len(query_terms), 1)
 
@@ -51,8 +52,13 @@ class CrossEncoderReranker:
     """
 
     def __init__(self, model_name: str = "BAAI/bge-reranker-base"):
+        import importlib.util
+
+        if importlib.util.find_spec("sentence_transformers") is None:
+            raise ImportError("sentence-transformers is not installed")
         self.model_name = model_name
         self._model = None
+        self._fallback = HeuristicReranker()
 
     def _get_model(self):
         if self._model is None:
@@ -69,16 +75,23 @@ class CrossEncoderReranker:
 
         def _run():
             model = self._get_model()
-            pairs = [[query, c.snippet] for c in cands]
+            pairs = [[query, c.text or c.snippet] for c in cands]
             scores = model.predict(pairs)
             return scores.tolist() if hasattr(scores, "tolist") else list(scores)
 
-        scores = await loop.run_in_executor(None, _run)
+        try:
+            scores = await loop.run_in_executor(None, _run)
+        except Exception:
+            # Model download/load failure: degrade gracefully instead of failing the query
+            return await self._fallback.rerank(query, cands, k)
 
         scored: List[tuple[float, Candidate]] = []
         for cand, score in zip(cands, scores):
-            # Sigmoid normalization if scores are logits
-            norm_score = 1.0 / (1.0 + (2.71828 ** (-float(score))))
+            raw = float(score)
+            # Single-label CrossEncoders already apply a sigmoid; only squash raw logits.
+            # (Applying it twice compresses every score into ~[0.5, 0.73] and the
+            # relevance-threshold refusal gate never fires.)
+            norm_score = raw if 0.0 <= raw <= 1.0 else 1.0 / (1.0 + math.exp(-raw))
             cand.score = round(norm_score, 4)
             scored.append((cand.score, cand))
 

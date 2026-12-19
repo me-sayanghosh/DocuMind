@@ -23,6 +23,8 @@ class Candidate:
     page: int
     snippet: str
     bboxes: List[Dict[str, Any]] = field(default_factory=list)
+    # Full chunk text: used for reranking and as LLM context (snippet is display-only)
+    text: str = ""
     score: float = 0.0
     dense_score: float = 0.0
     fts_score: float = 0.0
@@ -97,6 +99,7 @@ class VectorRetriever:
                         filename=r[2],
                         page=r[3],
                         snippet=r[4][:300],
+                        text=r[4],
                         bboxes=_decode_bboxes(r[5]),
                         score=float(r[6]) if r[6] is not None else 0.0,
                         dense_score=float(r[6]) if r[6] is not None else 0.0,
@@ -128,6 +131,7 @@ class VectorRetriever:
                         filename=fname,
                         page=c.page_start,
                         snippet=c.text[:300],
+                        text=c.text,
                         bboxes=c.bboxes or [],
                         score=float(sim),
                         dense_score=float(sim),
@@ -181,6 +185,7 @@ class FTSRetriever:
                         filename=r[2],
                         page=r[3],
                         snippet=r[4][:300],
+                        text=r[4],
                         bboxes=_decode_bboxes(r[5]),
                         score=float(r[6]) if r[6] is not None else 0.0,
                         fts_score=float(r[6]) if r[6] is not None else 0.0,
@@ -216,6 +221,7 @@ class FTSRetriever:
                         filename=fname,
                         page=c.page_start,
                         snippet=c.text[:300],
+                        text=c.text,
                         bboxes=c.bboxes or [],
                         score=score,
                         fts_score=score,

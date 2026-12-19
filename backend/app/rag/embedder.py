@@ -59,6 +59,10 @@ class SentenceTransformersEmbedder:
     """
 
     def __init__(self, model_name: str = "BAAI/bge-small-en-v1.5", dim: int = 384):
+        import importlib.util
+
+        if importlib.util.find_spec("sentence_transformers") is None:
+            raise ImportError("sentence-transformers is not installed")
         self.dim = dim
         self.model_name = model_name
         self._model = None

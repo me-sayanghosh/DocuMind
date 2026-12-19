@@ -145,7 +145,10 @@ class FakeLLM:
 
         # Check for query rewriting
         if "standalone search query" in system.lower() or "rewriter" in system.lower():
-            # Extract the question part if present
+            # Return only the follow-up question, not the whole history-laden prompt
+            marker = "Follow-up question:"
+            if marker in last_msg:
+                return last_msg.rsplit(marker, 1)[1].strip()
             return last_msg.strip()
 
         # Check if sources are missing or question is unanswerable

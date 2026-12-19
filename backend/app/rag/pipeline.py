@@ -2,6 +2,7 @@ import json
 import re
 import time
 import uuid
+from datetime import datetime, timezone
 from typing import Any, AsyncIterator, Dict, List, Optional
 
 from sqlalchemy import select
@@ -30,6 +31,24 @@ from app.rag.retrievers import (
 
 def format_sse(event: str, data: Dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
+
+
+def relevance_score(mode: str, candidates: List[Candidate]) -> float:
+    """Score used by the refusal gate, on a scale comparable to RELEVANCE_THRESHOLD.
+
+    Fused (RRF) scores are ~1/(60+rank) and BM25-style ts_rank values are unbounded and
+    tiny, so neither can be compared to a cosine/reranker threshold directly.
+    """
+    if not candidates:
+        return 0.0
+    if mode == "hybrid":
+        # RRF score is rank-based; gate on the best dense (cosine) similarity instead
+        return max((c.dense_score for c in candidates), default=0.0)
+    if mode == "fts":
+        # A lexical match was found; FTS rank values are not on a 0-1 scale
+        return 1.0
+    # vector (cosine) and hybrid_rerank (reranker score) are already 0-1
+    return candidates[0].score
 
 
 def parse_citation_ordinals(text: str) -> List[int]:
@@ -171,7 +190,7 @@ class RagPipeline:
             candidates = candidates[:6]
 
         if candidates:
-            top_score = candidates[0].score
+            top_score = relevance_score(mode, candidates)
 
         # 5. Emit sources event
         sources_items = [
@@ -198,6 +217,8 @@ class RagPipeline:
             status="complete",
         )
         db.add(user_msg)
+        # Bump the conversation so the sidebar (ordered by updated_at) reflects activity
+        conversation.updated_at = datetime.now(timezone.utc)
         await db.commit()
         await db.refresh(user_msg)
 
@@ -216,16 +237,10 @@ class RagPipeline:
             yield format_sse("citations", {"items": []})
 
             timings["total_ms"] = int((time.perf_counter() - start_total) * 1000)
-            yield format_sse(
-                "done",
-                {
-                    "message_id": str(assistant_msg_id),
-                    "status": "refused",
-                    "timings": timings,
-                },
-            )
 
-            # Persist assistant refusal message
+            # Persist assistant refusal message BEFORE emitting "done": the client
+            # refetches messages on "done", and a disconnect after "done" would
+            # otherwise cancel the generator before the commit.
             assistant_msg = Message(
                 id=assistant_msg_id,
                 conversation_id=conversation.id,
@@ -252,6 +267,15 @@ class RagPipeline:
             )
             db.add(trace)
             await db.commit()
+
+            yield format_sse(
+                "done",
+                {
+                    "message_id": str(assistant_msg_id),
+                    "status": "refused",
+                    "timings": timings,
+                },
+            )
             return
 
         # 7. Generation (Streaming Answer)
@@ -316,16 +340,8 @@ class RagPipeline:
         yield format_sse("citations", {"items": citations_items})
 
         timings["total_ms"] = int((time.perf_counter() - start_total) * 1000)
-        yield format_sse(
-            "done",
-            {
-                "message_id": str(assistant_msg_id),
-                "status": final_status,
-                "timings": timings,
-            },
-        )
 
-        # 9. Persist Assistant Message, Citations, and Trace
+        # 9. Persist Assistant Message, Citations, and Trace (before "done", see above)
         assistant_msg = Message(
             id=assistant_msg_id,
             conversation_id=conversation.id,
@@ -365,3 +381,12 @@ class RagPipeline:
         )
         db.add(usage)
         await db.commit()
+
+        yield format_sse(
+            "done",
+            {
+                "message_id": str(assistant_msg_id),
+                "status": final_status,
+                "timings": timings,
+            },
+        )

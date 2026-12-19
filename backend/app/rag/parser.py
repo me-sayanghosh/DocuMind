@@ -81,6 +81,13 @@ def parse_pdf(pdf_bytes: bytes, max_pages: int = 300) -> ParsedDocument:
     except Exception as e:
         raise IngestionException(f"Corrupt or unreadable PDF: {str(e)}")
 
+    try:
+        return _parse_open_document(doc, max_pages)
+    finally:
+        doc.close()
+
+
+def _parse_open_document(doc: "fitz.Document", max_pages: int) -> ParsedDocument:
     if doc.is_encrypted:
         raise IngestionException("Encrypted/password-protected PDFs are not supported")
 
