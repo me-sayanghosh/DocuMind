@@ -1,3 +1,4 @@
+import json
 import math
 import uuid
 from dataclasses import dataclass, field
@@ -29,6 +30,19 @@ class Candidate:
     fts_rank: Optional[int] = None
 
 
+def _decode_bboxes(value: Any) -> List[Dict[str, Any]]:
+    """Raw SQL JSON columns come back as strings from asyncpg; normalise to a list."""
+    if isinstance(value, list):
+        return value
+    if isinstance(value, str):
+        try:
+            decoded = json.loads(value)
+        except (TypeError, ValueError):
+            return []
+        return decoded if isinstance(decoded, list) else []
+    return []
+
+
 def cosine_similarity(v1: List[float], v2: List[float]) -> float:
     dot = sum(a * b for a, b in zip(v1, v2))
     norm1 = math.sqrt(sum(a * a for a in v1))
@@ -56,21 +70,21 @@ class VectorRetriever:
         if not _IS_SQLITE:
             doc_filter = ""
             params: Dict[str, Any] = {
-                "ws": str(workspace_id),
+                "ws": workspace_id,
                 "qvec": str(qvec),
                 "k": k,
             }
             if doc_ids:
                 doc_filter = "AND c.document_id = ANY(:doc_ids)"
-                params["doc_ids"] = [str(d) for d in doc_ids]
+                params["doc_ids"] = list(doc_ids)
 
             sql = f"""
                 SELECT c.id, c.document_id, d.filename, c.page_start, c.text, c.bboxes,
-                       1 - (c.embedding <=> :qvec::vector) AS score
+                       1 - (c.embedding <=> CAST(:qvec AS vector)) AS score
                 FROM chunks c
                 JOIN documents d ON c.document_id = d.id
-                WHERE c.workspace_id = :ws::uuid {doc_filter}
-                ORDER BY c.embedding <=> :qvec::vector
+                WHERE c.workspace_id = :ws {doc_filter}
+                ORDER BY c.embedding <=> CAST(:qvec AS vector)
                 LIMIT :k;
             """
             result = await db.execute(text(sql), params)
@@ -83,7 +97,7 @@ class VectorRetriever:
                         filename=r[2],
                         page=r[3],
                         snippet=r[4][:300],
-                        bboxes=r[5] if isinstance(r[5], list) else [],
+                        bboxes=_decode_bboxes(r[5]),
                         score=float(r[6]) if r[6] is not None else 0.0,
                         dense_score=float(r[6]) if r[6] is not None else 0.0,
                         dense_rank=rank,
@@ -138,20 +152,20 @@ class FTSRetriever:
         if not _IS_SQLITE:
             doc_filter = ""
             params: Dict[str, Any] = {
-                "ws": str(workspace_id),
+                "ws": workspace_id,
                 "query": query,
                 "k": k,
             }
             if doc_ids:
                 doc_filter = "AND c.document_id = ANY(:doc_ids)"
-                params["doc_ids"] = [str(d) for d in doc_ids]
+                params["doc_ids"] = list(doc_ids)
 
             sql = f"""
                 SELECT c.id, c.document_id, d.filename, c.page_start, c.text, c.bboxes,
                        ts_rank_cd(c.tsv, websearch_to_tsquery('english', :query)) AS score
                 FROM chunks c
                 JOIN documents d ON c.document_id = d.id
-                WHERE c.workspace_id = :ws::uuid
+                WHERE c.workspace_id = :ws
                   AND c.tsv @@ websearch_to_tsquery('english', :query)
                   {doc_filter}
                 ORDER BY score DESC
@@ -167,7 +181,7 @@ class FTSRetriever:
                         filename=r[2],
                         page=r[3],
                         snippet=r[4][:300],
-                        bboxes=r[5] if isinstance(r[5], list) else [],
+                        bboxes=_decode_bboxes(r[5]),
                         score=float(r[6]) if r[6] is not None else 0.0,
                         fts_score=float(r[6]) if r[6] is not None else 0.0,
                         fts_rank=rank,

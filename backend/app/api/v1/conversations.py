@@ -6,7 +6,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import WorkspaceContext, get_current_user, get_workspace_ctx
-from app.db.session import async_session_factory, get_db
+from app.db.session import async_session_factory, get_db, set_db_user_context
 from app.models.user import User
 from app.rag.pipeline import RagPipeline
 from app.schemas.conversation import ConversationCreate, ConversationRead, ConversationUpdate
@@ -131,16 +131,22 @@ async def send_message(
     conversation_id: uuid.UUID,
     data: SendMessageRequest,
     user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ):
+    # Verify access before streaming so a missing conversation is a real 404
+    # (once the stream has started the status code can no longer change).
+    await conversation_service.get_conversation(db, conversation_id, user.id)
+
     # Check rate limit and daily quota
     await quota_service.check_chat_rate_limit(user.id)
     await quota_service.check_daily_quota(user.id)
 
     async def sse_stream():
-        async with async_session_factory() as db:
-            conv = await conversation_service.get_conversation(db, conversation_id, user.id)
+        async with async_session_factory() as stream_db:
+            await set_db_user_context(stream_db, str(user.id))
+            conv = await conversation_service.get_conversation(stream_db, conversation_id, user.id)
             async for sse_chunk in pipeline.execute_query(
-                db=db,
+                db=stream_db,
                 conversation=conv,
                 user_id=user.id,
                 question=data.content,

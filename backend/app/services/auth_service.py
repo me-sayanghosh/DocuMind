@@ -136,8 +136,18 @@ class AuthService:
                 "Compromised session detected. All sessions revoked. Please log in again."
             )
 
-        if token_record.expires_at < now:
+        expires_at = token_record.expires_at
+        if expires_at.tzinfo is None:
+            # SQLite returns naive datetimes even for timezone-aware columns
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        if expires_at < now:
             raise UnauthorizedException("Refresh token has expired")
+
+        user = await db.get(User, token_record.user_id)
+        if not user or not user.is_active:
+            token_record.revoked_at = now
+            await db.commit()
+            raise UnauthorizedException("User not found or inactive")
 
         # Rotate refresh token: revoke current
         token_record.revoked_at = now

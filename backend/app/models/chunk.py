@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, List
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Index, Integer, Text
+from sqlalchemy import JSON, DateTime, FetchedValue, ForeignKey, Index, Integer, Text
 from sqlalchemy.dialects.postgresql import TSVECTOR, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -37,9 +37,11 @@ class Chunk(Base):
     token_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     embedding: Mapped[Any] = mapped_column(CompatibleVector(384), nullable=True)
 
-    # In PostgreSQL, tsv is tsvector; we map it with custom type or nullable Text for universal compatibility
+    # In PostgreSQL, tsv is a GENERATED tsvector column (see migration 0001); the database
+    # computes it, so the ORM must never write it. FetchedValue keeps it out of INSERTs.
     tsv: Mapped[Any] = mapped_column(
         TSVECTOR().with_variant(Text, "sqlite"),
+        server_default=FetchedValue(),
         nullable=True,
     )
 

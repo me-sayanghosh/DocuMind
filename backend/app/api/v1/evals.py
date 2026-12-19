@@ -12,7 +12,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.deps import WorkspaceContext, get_workspace_ctx
 from app.core.errors import NotFoundException
-from app.db.session import async_session_factory, get_db
+from app.db.session import async_session_factory, get_db, set_db_worker_context
 from app.evals.report import generate_markdown_report
 from app.evals.runner import eval_runner
 from app.models.eval import EvalQuestion, EvalResult, EvalRun
@@ -48,6 +48,7 @@ async def create_eval_run(
     async def run_async():
         try:
             async with async_session_factory() as run_db:
+                await set_db_worker_context(run_db)
                 await eval_runner.execute_run(run_db, run.id)
         except Exception as e:
             await logger.aerror(

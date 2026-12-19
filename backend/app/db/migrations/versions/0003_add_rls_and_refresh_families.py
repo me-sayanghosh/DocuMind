@@ -6,7 +6,7 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision: str = "0003_add_rls_and_refresh_families"
+revision: str = "0003_rls_refresh_families"
 down_revision: Union[str, None] = "0002_add_workspace_invitations"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None

@@ -9,8 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.deps import WorkspaceContext, get_workspace_ctx
-from app.core.errors import PayloadTooLargeException
-from app.db.session import async_session_factory, get_db
+from app.core.errors import NotFoundException, PayloadTooLargeException
+from app.db.session import async_session_factory, get_db, set_db_user_context
 from app.schemas.document import DocumentRead, DocumentUploadResponse
 from app.services.document_service import document_service
 from app.services.storage_service import storage_service
@@ -110,12 +110,25 @@ async def get_document_events(
 ):
     """SSE endpoint streaming document ingestion status until terminal state."""
 
+    # 404 up front instead of failing after the stream has started
+    async with async_session_factory() as check_db:
+        await set_db_user_context(check_db, str(ctx.user.id))
+        await document_service.get_document(
+            check_db, workspace_id=ctx.workspace.id, document_id=document_id
+        )
+
     async def event_generator():
         while True:
             async with async_session_factory() as db:
-                doc = await document_service.get_document(
-                    db, workspace_id=ctx.workspace.id, document_id=document_id
-                )
+                await set_db_user_context(db, str(ctx.user.id))
+                try:
+                    doc = await document_service.get_document(
+                        db, workspace_id=ctx.workspace.id, document_id=document_id
+                    )
+                except NotFoundException:
+                    payload = {"status": "deleted", "error": "Document was deleted"}
+                    yield f"data: {json.dumps(payload)}\n\n"
+                    break
                 data = {
                     "status": doc.status,
                     "chunks_done": doc.chunks_done,

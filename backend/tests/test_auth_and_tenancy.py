@@ -77,3 +77,30 @@ async def test_tenancy_isolation(client: AsyncClient):
         headers={"Authorization": f"Bearer {token_b}"},
     )
     assert b_conv_resp.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_refresh_token_rotation_and_reuse_detection(client: AsyncClient):
+    email = "refresh-rotation@example.com"
+    password = "super-secure-password"
+    await client.post("/api/v1/auth/register", json={"email": email, "password": password})
+    login_resp = await client.post("/api/v1/auth/login", json={"email": email, "password": password})
+    assert login_resp.status_code == 200
+    first_refresh = login_resp.cookies["refresh_token"]
+
+    headers = {"X-Requested-With": "XMLHttpRequest"}
+    refresh_resp = await client.post(
+        "/api/v1/auth/refresh",
+        headers=headers,
+        cookies={"refresh_token": first_refresh},
+    )
+    assert refresh_resp.status_code == 200, refresh_resp.text
+    assert refresh_resp.json()["access_token"]
+
+    # Re-using the rotated (revoked) token must be rejected
+    reuse_resp = await client.post(
+        "/api/v1/auth/refresh",
+        headers=headers,
+        cookies={"refresh_token": first_refresh},
+    )
+    assert reuse_resp.status_code == 401
