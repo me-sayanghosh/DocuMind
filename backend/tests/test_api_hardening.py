@@ -36,3 +36,16 @@ async def test_blank_message_and_unknown_mode_are_rejected(client: AsyncClient):
     # Valid body but unknown conversation is a clean 404, not a broken stream
     missing = await client.post(url, json={"content": "hi"}, headers=headers)
     assert missing.status_code == 404
+
+
+def test_hosted_postgres_urls_are_normalised_for_asyncpg():
+    from app.core.config import Settings
+
+    assert (
+        Settings(DATABASE_URL="postgres://u:p@db:5432/x").DATABASE_URL
+        == "postgresql+asyncpg://u:p@db:5432/x"
+    )
+    assert (
+        Settings(DATABASE_URL="postgresql://u:p@db/x?sslmode=require").DATABASE_URL
+        == "postgresql+asyncpg://u:p@db/x?ssl=require"
+    )

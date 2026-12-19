@@ -1,4 +1,5 @@
 import os
+import re
 from typing import Any, List, Union
 
 from pydantic import field_validator, model_validator
@@ -57,6 +58,16 @@ class Settings(BaseSettings):
         default_sqlite_path = os.path.join(backend_dir, "docchat.db")
 
         if isinstance(v, str):
+            # Hosted providers (Render, Railway, Heroku) hand out sync-style URLs;
+            # the app uses an async engine, which requires the asyncpg driver.
+            for prefix in ("postgres://", "postgresql://"):
+                if v.startswith(prefix):
+                    v = "postgresql+asyncpg://" + v[len(prefix):]
+                    break
+            if v.startswith("postgresql+asyncpg://") and "sslmode=" in v:
+                # asyncpg does not understand libpq's sslmode parameter
+                v = re.sub(r"sslmode=", "ssl=", v)
+
             # If pointing to localhost postgres, check if postgres is actually listening
             if ("localhost:5432" in v or "127.0.0.1:5432" in v) and os.path.exists(default_sqlite_path):
                 import socket
