@@ -10,7 +10,7 @@ from sqlalchemy import select
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.db.base import Base
-from app.db.session import async_session_factory, engine
+from app.db.session import async_session_factory, engine, set_db_worker_context
 from app.models.user import User
 from app.models.workspace import Workspace
 from app.services.auth_service import auth_service
@@ -49,6 +49,7 @@ def eval(workspace_id: str = ""):
         from app.models.eval import EvalRun
 
         async with async_session_factory() as db:
+            await set_db_worker_context(db)
             if not workspace_id:
                 ws_res = await db.execute(select(Workspace).limit(1))
                 ws = ws_res.scalar_one_or_none()
@@ -94,6 +95,7 @@ def seed_demo(email: str = "demo@example.com", password: str = "DemoPassword123!
             await conn.run_sync(Base.metadata.create_all)
 
         async with async_session_factory() as db:
+            await set_db_worker_context(db)
             existing = await db.execute(select(User).where(User.email == email))
             user = existing.scalar_one_or_none()
             if not user:

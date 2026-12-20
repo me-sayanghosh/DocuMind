@@ -1,10 +1,13 @@
 from typing import Any, AsyncGenerator, Dict
 
+import structlog
 from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+
+logger = structlog.get_logger()
 
 is_sqlite = settings.DATABASE_URL.startswith("sqlite")
 
@@ -52,7 +55,53 @@ def _apply_rls_context(session: Session, connection: Any) -> None:
         connection.execute(text("SELECT set_config('app.worker_mode', 'true', true)"))
 
 
+_rls_warning_logged = False
+
+
+def _switch_to_app_role(dbapi_connection: Any) -> None:
+    """Make tenant RLS apply to this connection.
+
+    Superusers and BYPASSRLS roles ignore row-level security even on FORCEd tables, so
+    such connections switch (for their whole lifetime) to the unprivileged role that
+    migration 0004 creates. A plain table owner needs no switch: FORCE binds it.
+    """
+    global _rls_warning_logged
+    role = settings.APP_DB_ROLE.strip()
+    cursor = dbapi_connection.cursor()
+    try:
+        cursor.execute(
+            "SELECT r.rolsuper OR r.rolbypassrls, "
+            "EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1) "
+            "FROM pg_roles r WHERE r.rolname = current_user",
+            (role,),
+        )
+        row = cursor.fetchone()
+        privileged, role_exists = (bool(row[0]), bool(row[1])) if row else (False, False)
+        problem = None
+        if privileged and role and role_exists:
+            try:
+                quoted = role.replace('"', '""')
+                cursor.execute(f'SET ROLE "{quoted}"')
+            except Exception as exc:  # e.g. not a member of the role
+                dbapi_connection.rollback()
+                problem = f"cannot SET ROLE {role}: {exc}"
+        elif privileged:
+            problem = "connected as a superuser/BYPASSRLS role and APP_DB_ROLE is unavailable"
+        # Commit so the session-level SET ROLE survives (a rollback would undo it).
+        dbapi_connection.commit()
+    finally:
+        cursor.close()
+
+    if problem and not _rls_warning_logged:
+        _rls_warning_logged = True
+        logger.warning("postgres_rls_not_enforced", reason=problem)
+
+
 if not is_sqlite:
+
+    @event.listens_for(engine.sync_engine, "connect")
+    def _on_connect(dbapi_connection: Any, connection_record: Any) -> None:
+        _switch_to_app_role(dbapi_connection)
 
     @event.listens_for(Session, "after_begin")
     def _on_after_begin(session: Session, transaction: Any, connection: Any) -> None:

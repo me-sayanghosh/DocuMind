@@ -19,6 +19,9 @@ class Settings(BaseSettings):
 
     # Database
     DATABASE_URL: str = "sqlite+aiosqlite:///./docchat.db"
+    # Postgres role that superuser/BYPASSRLS connections switch to so tenant RLS applies.
+    # Created by migration 0004. Set to "" to disable the switch.
+    APP_DB_ROLE: str = "docchat_app"
 
     # Redis
     REDIS_URL: str = "redis://localhost:6379/0"

@@ -5,7 +5,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import require_admin
-from app.db.session import get_db
+from app.db.session import get_db, set_db_worker_context
 from app.models.message import Message
 from app.models.trace import QueryTrace
 from app.models.usage import UsageEvent
@@ -43,6 +43,8 @@ async def get_system_metrics(
     admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
+    # Metrics span every workspace, so they need the trusted (RLS-exempt) context.
+    await set_db_worker_context(db)
     traces_stmt = select(QueryTrace)
     traces_res = await db.execute(traces_stmt)
     traces = traces_res.scalars().all()
@@ -81,6 +83,7 @@ async def get_user_usage(
     admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
+    await set_db_worker_context(db)
     stmt = (
         select(
             User.id,
