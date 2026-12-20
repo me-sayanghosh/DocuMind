@@ -117,6 +117,13 @@ Using a custom API domain is recommended when available.
 7. Verify `/healthz`, registration/login, PDF upload, ingestion, and streamed
    chat responses. The Render worker must be running for ingestion to finish.
 
+### 4.4 Free tier: Cloudflare Worker + Render + Neon
+
+A Cloudflare Worker (`cloudflare/`) serves the frontend and forwards `/api` to the
+API on a free Render web service (`deploy/render-free.yaml`), with Neon Postgres
+and R2 for uploads. The backend only accepts requests carrying `ORIGIN_SECRET`, so
+the Worker is the only way in. Step-by-step guide: `cloudflare/README.md`.
+
 ## 5. CI/CD (GitHub Actions)
 
 ```

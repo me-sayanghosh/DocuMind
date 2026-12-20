@@ -1,0 +1,55 @@
+# Render Blueprint for the free tier: the API only, used behind the Cloudflare
+# Worker in cloudflare/ (which serves the frontend). Free web services sleep after
+# 15 minutes without traffic and take about a minute to wake; they have 512 MB of
+# memory and no disk that survives a restart, so uploads go to R2 (S3 API) and the
+# database is an external Postgres with pgvector, such as Neon.
+#
+# In Render: New > Blueprint, pick this repository, and set the Blueprint path to
+# deploy/render-free.yaml. Render prompts for the values marked `sync: false`.
+services:
+  - type: web
+    name: docchat-api
+    runtime: docker
+    plan: free
+    region: oregon
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    # Pre-deploy commands are paid-only, so migrations run on startup.
+    dockerCommand: sh -c "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-10000} --proxy-headers --forwarded-allow-ips='*'"
+    healthCheckPath: /healthz
+    autoDeployTrigger: commit
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: JWT_SECRET
+        generateValue: true
+      # The same value as ORIGIN_SECRET in cloudflare/.dev.vars.production.
+      - key: ORIGIN_SECRET
+        sync: false
+      # Neon (or other) Postgres connection string, with ?sslmode=require
+      - key: DATABASE_URL
+        sync: false
+      # The Worker's URL, e.g. https://docchat.<subdomain>.workers.dev
+      - key: FRONTEND_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: EMBED_PROVIDER
+        value: hash
+      - key: STORAGE_BACKEND
+        value: s3
+      - key: S3_BUCKET
+        value: docchat-uploads
+      - key: S3_REGION
+        value: auto
+      # https://<ACCOUNT_ID>.r2.cloudflarestorage.com
+      - key: S3_ENDPOINT_URL
+        sync: false
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false

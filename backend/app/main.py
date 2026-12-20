@@ -1,3 +1,4 @@
+import hmac
 import uuid
 from contextlib import asynccontextmanager
 
@@ -14,11 +15,32 @@ from app.core.errors import (
     app_exception_handler,
     generic_exception_handler,
     http_exception_handler,
+    make_problem_response,
     validation_exception_handler,
 )
 from app.core.logging import logger, setup_logging
 from app.db.base import Base
 from app.db.session import engine
+
+
+_HEALTH_PATHS = {"/healthz", "/readyz", "/api/v1/healthz", "/api/v1/readyz"}
+
+
+class OriginSecretMiddleware(BaseHTTPMiddleware):
+    """Reject requests that did not come through the trusted proxy (see ORIGIN_SECRET)."""
+
+    async def dispatch(self, request: Request, call_next):
+        expected = settings.ORIGIN_SECRET
+        if expected and request.url.path not in _HEALTH_PATHS:
+            supplied = request.headers.get("X-Origin-Secret", "")
+            if not hmac.compare_digest(supplied.encode(), expected.encode()):
+                return make_problem_response(
+                    status=403,
+                    title="Forbidden",
+                    detail="Requests must come through the application's proxy",
+                    code="FORBIDDEN",
+                )
+        return await call_next(request)
 
 
 class RequestIdMiddleware(BaseHTTPMiddleware):
@@ -73,8 +95,9 @@ def create_app() -> FastAPI:
         expose_headers=["X-Request-ID", "Retry-After", "X-RateLimit-Remaining"],
     )
 
-    # Custom Middleware
+    # Custom Middleware (the last added runs first)
     app.add_middleware(RequestIdMiddleware)
+    app.add_middleware(OriginSecretMiddleware)
 
     # Exception Handlers (RFC 7807)
     app.add_exception_handler(AppException, app_exception_handler)

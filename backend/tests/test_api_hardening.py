@@ -49,3 +49,19 @@ def test_hosted_postgres_urls_are_normalised_for_asyncpg():
         Settings(DATABASE_URL="postgresql://u:p@db/x?sslmode=require").DATABASE_URL
         == "postgresql+asyncpg://u:p@db/x?ssl=require"
     )
+
+
+@pytest.mark.asyncio
+async def test_origin_secret_blocks_requests_that_bypass_the_proxy(client: AsyncClient, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "ORIGIN_SECRET", "s3cret-value")
+    assert (await client.get("/api/v1/auth/me")).status_code == 403
+    wrong = await client.get("/api/v1/auth/me", headers={"X-Origin-Secret": "nope"})
+    assert wrong.status_code == 403
+    assert wrong.json()["code"] == "FORBIDDEN"
+    # Through the proxy the request reaches the app (401: no login token).
+    ok = await client.get("/api/v1/auth/me", headers={"X-Origin-Secret": "s3cret-value"})
+    assert ok.status_code == 401
+    # Health checks stay open for the platform's probes.
+    assert (await client.get("/healthz")).status_code == 200

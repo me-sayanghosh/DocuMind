@@ -1,26 +1,8 @@
-# Copy to .dev.vars.production and fill in. `npm run deploy` uploads these as
-# Worker secrets; the Worker passes them to the API container. Never commit the copy.
+# Copy to .dev.vars.production and fill in. `npm run deploy` uploads these as the
+# Worker's secrets. Never commit the copy. (.dev.vars holds the same keys for `npm run dev`.)
 
-# Required
-# Hosted Postgres with pgvector (e.g. Neon or Supabase). postgres:// URLs and
-# ?sslmode=require are accepted.
-DATABASE_URL=postgresql://user:password@host:5432/dbname?sslmode=require
-# At least 32 random bytes, e.g. `openssl rand -base64 48`
-JWT_SECRET=
-# R2 S3 API: https://<ACCOUNT_ID>.r2.cloudflarestorage.com and an R2 API token
-# with Object Read & Write on the docchat-uploads bucket.
-S3_ENDPOINT_URL=
-S3_ACCESS_KEY_ID=
-S3_SECRET_ACCESS_KEY=
-
-# LLM key for LLM_PROVIDER in cloudflare.config.ts (gemini by default)
-GEMINI_API_KEY=
-# ANTHROPIC_API_KEY=
-
-# Optional
-# Shared rate limits/quotas across restarts (e.g. Upstash, rediss://...)
-# REDIS_URL=
-# Invitation emails
-# RESEND_API_KEY=
-# Public URL used in emails; defaults to the URL the app is served from
-# FRONTEND_URL=https://docs.example.com
+# The backend's public URL, e.g. https://docchat-api.onrender.com (no trailing path)
+BACKEND_URL=
+# A long random value, e.g. `openssl rand -hex 32`. Set the same value as
+# ORIGIN_SECRET on the backend (Render), so only this Worker can reach it.
+ORIGIN_SECRET=

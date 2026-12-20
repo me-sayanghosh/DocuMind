@@ -24,7 +24,9 @@ class Settings(BaseSettings):
     APP_DB_ROLE: str = "docchat_app"
 
     # Redis
-    REDIS_URL: str = "redis://localhost:6379/0"
+    # Optional. Empty means no Redis: uploads are processed in the API process and
+    # rate limits/quotas are counted in memory. The docker-compose setups set it.
+    REDIS_URL: str = ""
 
     # LLM Settings
     ANTHROPIC_API_KEY: str = ""
@@ -45,6 +47,11 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
     REFRESH_TOKEN_EXPIRE_DAYS: int = 14
+
+    # When set, only requests carrying this value in X-Origin-Secret are served (health
+    # checks excepted). Lets a proxy in front, such as the Cloudflare Worker, be the only
+    # way in, so clients can't bypass it or spoof X-Forwarded-For.
+    ORIGIN_SECRET: str = ""
 
     # CORS
     CORS_ORIGINS: Union[List[str], str] = [
