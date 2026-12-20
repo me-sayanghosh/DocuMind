@@ -1,0 +1,17 @@
+# Keep local environments, data and caches out of the image.
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.db
+*.db-journal
+.env
+.env.*
+uploads/
+tests/
+.DS_Store
+.coverage
+htmlcov/

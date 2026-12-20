@@ -51,7 +51,7 @@ class QuotaService:
             return None
 
     def _redis_enabled(self) -> bool:
-        if settings.DATABASE_URL.startswith("sqlite"):
+        if settings.DATABASE_URL.startswith("sqlite") or not settings.REDIS_URL.strip():
             return False
         if self._redis_unavailable:
             # Retry Redis periodically instead of falling back to per-process memory forever

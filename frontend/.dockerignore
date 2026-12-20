@@ -1,0 +1,5 @@
+# Keep host installs and build output out of the image.
+node_modules/
+dist/
+.env
+.env.*

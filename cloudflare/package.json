@@ -1,0 +1,27 @@
+{
+	"name": "docchat-cloudflare",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"build:frontend": "npm --prefix ../frontend ci && npm --prefix ../frontend run build",
+		"dev": "npm run build:frontend && cf dev",
+		"build": "npm run build:frontend && cf build",
+		"deploy": "npm run build:frontend && cf deploy --secrets-file .dev.vars.production",
+		"check": "cf workers types && vp check",
+		"typecheck": "cf workers types && vp check --no-fmt --no-lint"
+	},
+	"devDependencies": {
+		"@cloudflare/oxlint-config": "0.3.0",
+		"@cloudflare/vite-plugin": "^2.0.0",
+		"cf": "^1.2.0",
+		"typescript": "^7.0.2",
+		"vite": "npm:@voidzero-dev/vite-plus-core@8.4.2000",
+		"vite-plus": "1.10.0"
+	},
+	"overrides": {
+		"vite": "npm:@voidzero-dev/vite-plus-core@8.4.2000"
+	},
+	"engines": {
+		"node": "^22.19.0 || ^24.11.0 || >=26.0.0"
+	}
+}

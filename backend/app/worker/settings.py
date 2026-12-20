@@ -6,6 +6,8 @@ from app.worker.tasks import ingest_document, run_eval_job
 
 class WorkerSettings:
     functions = [ingest_document, run_eval_job]
-    redis_settings = RedisSettings.from_dsn(settings.REDIS_URL)
+    # The queue worker needs Redis; the API runs without it when REDIS_URL is empty,
+    # so this must not fail at import time.
+    redis_settings = RedisSettings.from_dsn(settings.REDIS_URL or "redis://localhost:6379/0")
     max_tries = 3
     job_timeout = 300

@@ -13,8 +13,9 @@ background_tasks = set()
 
 
 async def enqueue_document_ingestion(document_id: uuid.UUID) -> None:
-    # In SQLite / lightweight mode, execute directly in background without waiting for Redis
-    if settings.DATABASE_URL.startswith("sqlite"):
+    # In SQLite / lightweight mode, or with no Redis configured (REDIS_URL=""), execute
+    # directly in the background instead of waiting on connection retries.
+    if settings.DATABASE_URL.startswith("sqlite") or not settings.REDIS_URL.strip():
         task = asyncio.create_task(run_ingestion_direct(document_id))
         background_tasks.add(task)
         task.add_done_callback(background_tasks.discard)
